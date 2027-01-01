@@ -277,3 +277,47 @@ func TestInvalidIDsAndFilters(t *testing.T) {
 		t.Fatal("Customer query leaked or timeout lost")
 	}
 }
+
+func TestCallApi(t *testing.T) {
+	ctx := context.Background()
+	client := New("fake-key")
+	count := 0
+	client.http.Transport = transport(func(r *http.Request) (*http.Response, error) {
+		count++
+		if r.Method == "GET" {
+			if r.URL.RequestURI() != "/v1/categories?fields=id%2Cname&page=2" {
+				t.Fatal("wrong query")
+			}
+			return mock(200, "{\"total\":0}"), nil
+		}
+		if r.Header.Get("Idempotency-Key") != "customer-041" || r.Header.Get("Content-Type") != "application/json" {
+			t.Fatal("wrong headers")
+		}
+		if !((r.Method == "POST" && r.URL.Path == "/v1/sandbox/customers") || (r.Method == "PATCH" && r.URL.Path == "/v1/sandbox/customers/4")) {
+			t.Fatal("wrong path or verb")
+		}
+		return mock(201, "{\"data\":{\"id\":4}}"), nil
+	})
+	if raw, err := client.CallApi(ctx, "GET", "categories", Filters{"page": "2", "fields": "id,name"}, nil, ""); err != nil || string(raw) != "{\"total\":0}" {
+		t.Fatal("unexpected metadata", err)
+	}
+	body := map[string]string{"name": "Alice"}
+	for verb, path := range map[string]string{"POST": "sandbox/customers", "PATCH": "sandbox/customers/4"} {
+		if _, err := client.CallApi(ctx, verb, path, nil, body, "customer-041"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, bad := range []string{"../products", "https://example.com", "stock?x=1"} {
+		if _, err := client.CallApi(ctx, "GET", bad, nil, nil, ""); err == nil {
+			t.Fatal("invalid path accepted")
+		}
+	}
+	for _, key := range []string{"", "wrong\nheader: bad"} {
+		if _, err := client.CallApi(ctx, "PATCH", "customers/2", nil, body, key); err == nil {
+			t.Fatal("invalid key accepted")
+		}
+	}
+	if count != 3 {
+		t.Fatal("unexpected requests")
+	}
+}

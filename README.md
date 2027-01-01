@@ -1,6 +1,6 @@
 # RevolutionAPI for Go
 
-Version 1.2.0 • Go 1.21+ • Standard library only
+Version 1.3.0 • Go 1.21+ • Standard library only
 
 [RevolutionAPI Documentation](https://api.revolutionpos.co.uk/docs) · [OpenAPI Contract](https://api.revolutionpos.co.uk/openapi.json)
 
@@ -9,7 +9,7 @@ Version 1.2.0 • Go 1.21+ • Standard library only
 Create a shop key with the **Read Products** permission under **Integrations → RevolutionAPI** in HQ. Supply it through `REVOLUTION_KEY` in the application environment. Keep it out of source control and logs. The example reads a page of real shop data and consumes one request.
 
 ```sh
-go get github.com/GromfrogRyan/RevolutionAPI-Go@v1.2.0
+go get github.com/GromfrogRyan/RevolutionAPI-Go@v1.3.0
 ```
 
 ```go
@@ -38,9 +38,28 @@ From a checkout, use `go run ./examples/products` for the same request.
 
 Call `client.GetStatus(ctx)` to check the public service. It never sends credentials. `ListProducts(ctx, page)`, `ListSales(ctx, page)`, `ListTransactions(ctx, page)` and `ListRecipes(ctx, page)` need their matching shop permissions. Pages start at 1 and end at 100000. Read up to 50 rows from `Data` and increment the page while `More` is true. Restart a product import if the catalogue `Version` changes. Amounts are in pence. A nil `NetPence` means unknown.
 
+## Query Categories and Try a Sandbox Write
+
+Reuse the authenticated client above with the categories and sandbox permissions. The first call reads real category IDs and names with pagination totals. The second creates a fictional customer in the key's sandbox. To use sample data throughout, change `categories` to `sandbox/categories` in the first call.
+
+```go
+ctx := context.Background()
+categories, err := client.CallApi(ctx, "GET", "categories",
+    revolution.Filters{"fields": "id,name", "meta": "true"}, nil, "")
+if err != nil { log.Fatal(err) }
+created, err := client.CallApi(ctx, "POST", "sandbox/customers",
+    nil, map[string]string{"name": "Example"}, "customer-041")
+if err != nil { log.Fatal(err) }
+fmt.Println("Response sizes in bytes", len(categories), len(created))
+```
+
+Pass a path relative to `/v1/`, such as `products/42`. GET accepts unencoded query values. Use `page` and `per_page` to paginate, `sort` with `order` for sorting and comma-separated `fields` or `ids` to select records. For products, `include=stock,images,promotions` needs the corresponding permissions on live data. The response preserves the full JSON envelope. See the [operation list](sdk.json) and [API documentation](https://api.revolutionpos.co.uk/docs) for supported parameters.
+
+For POST and PATCH, leave the query empty and send a JSON object. Give each new write a unique `Idempotency-Key` of 8–100 ASCII letters, digits or `._:-`. Retry the same path and method with the same key and identical JSON bytes. Reusing the key for a different request returns HTTP 409. The JSON limit is 128 KiB, or 3 MiB for image uploads including base64. Quotes require no idempotency key. Keep using the event helper for incoming events.
+
 ## Filter Lists and Read Single Records
 
-Version 1.2.0 keeps existing list calls intact. Supply unencoded filter values as strings and pass the page separately. The SDK encodes the query. HQ validates the filters for each resource. Use `per_page` to request 1–50 rows. Keep filters unchanged while paging.
+Version 1.3.0 keeps existing list calls intact. Supply unencoded filter values as strings and pass the page separately. The SDK encodes the query. HQ validates the filters for each resource. Use `per_page` to request 1–50 rows. Keep filters unchanged while paging.
 
 | List Path | Filtered List | Single Record | Permission |
 | --- | --- | --- | --- |

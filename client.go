@@ -57,6 +57,10 @@ func (c *Client) request(ctx context.Context, path string, body []byte, result a
 	if body != nil {
 		method = http.MethodPost
 	}
+	return c.send(ctx, method, path, body, "", result)
+}
+
+func (c *Client) send(ctx context.Context, method, path string, body []byte, idempotencyKey string, result any) error {
 	req, err := http.NewRequestWithContext(ctx, method, origin+path, bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -71,6 +75,9 @@ func (c *Client) request(ctx context.Context, path string, body []byte, result a
 			}
 		}
 		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
 	}
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
@@ -102,6 +109,60 @@ func (c *Client) request(ctx context.Context, path string, body []byte, result a
 		return errors.New("invalid RevolutionAPI JSON response")
 	}
 	return nil
+}
+
+var apiPath = regexp.MustCompile("^(sandbox/)?[a-z][a-z0-9-]*(/[1-9][0-9]{0,18})?$")
+var apiIdempotency = regexp.MustCompile("^[A-Za-z0-9_.:-]{8,100}$")
+
+// CallApi returns the entire v1 JSON response, including metadata. Use a path relative
+// to v1. For GET pass nil as body and an empty idempotency key.
+func (c *Client) CallApi(ctx context.Context, method, resource string, query Filters, body any, idempotencyKey string) (json.RawMessage, error) {
+	if !apiPath.MatchString(resource) || (resource == "status" && (method != http.MethodGet || len(query) > 0)) {
+		return nil, errors.New("invalid relative resource")
+	}
+	path := "/v1/" + resource
+	if len(query) > 0 {
+		params := url.Values{}
+		for name, value := range query {
+			if !filterName.MatchString(name) {
+				return nil, errors.New("invalid query parameter")
+			}
+			params.Set(name, value)
+		}
+		path += "?" + strings.ReplaceAll(params.Encode(), "+", "%20")
+	}
+	var payload []byte
+	switch method {
+	case http.MethodGet:
+		if body != nil || idempotencyKey != "" {
+			return nil, errors.New("GET takes query parameters only")
+		}
+	case http.MethodPost, http.MethodPatch:
+		if len(query) > 0 {
+			return nil, errors.New("only GET accepts query parameters")
+		}
+		target := strings.TrimPrefix(resource, "sandbox/")
+		if (target != "quote" || idempotencyKey != "") && !apiIdempotency.MatchString(idempotencyKey) {
+			return nil, errors.New("supply an idempotency key for writes")
+		}
+		var err error
+		payload, err = json.Marshal(body)
+		if err != nil || len(payload) == 0 || payload[0] != '{' {
+			return nil, errors.New("expected a JSON object")
+		}
+		limit := 128 << 10
+		if target == "images" {
+			limit = 3 << 20
+		}
+		if len(payload) > limit {
+			return nil, errors.New("request exceeds the body limit")
+		}
+	default:
+		return nil, errors.New("unsupported HTTP method")
+	}
+	var result json.RawMessage
+	err := c.send(ctx, method, path, payload, idempotencyKey, &result)
+	return result, err
 }
 
 // GetStatus checks the public API without sending any credentials.
