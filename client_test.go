@@ -25,13 +25,18 @@ func TestOperations(t *testing.T) {
 	ctx := context.Background()
 	c := New("mock-token")
 	n := 0
-	paths := []string{"/v1/status", "/v1/products?page=2", "/v1/sales?page=1", "/v1/transactions?page=100000", "/v1/recipes?page=1", "/v1/webhooks", "/v1/webhooks"}
+	paths := []string{"/v1/status", "/v1/products?page=2", "/v1/sales?page=1", "/v1/transactions?page=100000", "/v1/recipes?page=1",
+		"/v1/customers?page=1", "/v1/stock?page=1", "/v1/orders?page=1", "/v1/promotions?page=1", "/v1/webhooks", "/v1/webhooks"}
 	bodies := []string{
 		`{"service":"RevolutionAPI","version":1}`,
 		`{"data":[{"id":1,"name":"Tea","price_pence":170}],"page":2,"more":true,"version":7}`,
 		`{"data":[{"id":2,"reference":null,"sold_at":null,"sku":"TEA","name":"Tea","quantity":2,"gross_pence":340,"net_pence":null}],"page":1,"more":false}`,
 		`{"data":[],"page":100000,"more":false}`,
 		`{"data":[{"id":1,"name":"Tea","revision":2,"updated_at":null,"ingredients":[{"recipe_id":1,"name":"Tea","quantity":"1.00","unit":"g"},{"recipe_id":1,"name":"Water","quantity":250,"unit":"ml"}]}],"page":1,"more":false}`,
+		`{"data":[{"id":32,"name":"Example Customer","email":"customer@example.com","phone":"+44 1632 960123","updated_at":"2026-10-08 10:21:00"}],"page":1,"more":false}`,
+		`{"data":[{"product_id":24,"sku":"COFFEE-FW","name":"Flat White","tracked":true,"available_units":6,"minimum_units":1,"out_of_stock":false}],"page":1,"more":false,"version":7}`,
+		`{"data":[{"id":88,"reference":"TR-0810-00010001","source":"pos","state":"ready","customer_id":32,"total_pence":490,"created_at":"2026-10-08 11:23:05","updated_at":"2026-10-08 11:25:00","items":[{"product_id":24,"name":"Flat White","quantity":2}]}],"page":1,"more":false}`,
+		`{"data":[{"id":18,"name":"Autumn Coffee","kind":"percent","value":1250,"minimum":1,"product_id":24,"classification_id":null,"selling_option":null,"starts_on":"2026-10-01","ends_on":"2026-10-31","active":true,"in_effect":true,"updated_at":"2026-10-01 08:00:00"}],"page":1,"more":false}`,
 		`{"status":"received"}`,
 		`{"status":"duplicate"}`,
 	}
@@ -49,7 +54,7 @@ func TestOperations(t *testing.T) {
 		}
 		status := 200
 		if path == "/v1/webhooks" {
-			if n == 5 {
+			if n == 9 {
 				status = 202
 			}
 			raw, err := io.ReadAll(r.Body)
@@ -75,6 +80,18 @@ func TestOperations(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r, err := c.ListRecipes(ctx, 1); err != nil || r.Data[0].Ingredients[0].Quantity.String() != "1.00" || r.Data[0].Ingredients[1].Quantity.String() != "250" {
+		t.Fatal(r, err)
+	}
+	if r, err := c.ListCustomers(ctx, 1); err != nil || len(r.Data) != 1 || *r.Data[0].Email != "customer@example.com" {
+		t.Fatal(r, err)
+	}
+	if r, err := c.ListStockLevels(ctx, 1); err != nil || len(r.Data) != 1 || *r.Data[0].AvailableUnits != 6 {
+		t.Fatal(r, err)
+	}
+	if r, err := c.ListOrders(ctx, 1); err != nil || len(r.Data) != 1 || *r.Data[0].Items[0].Quantity != 2 {
+		t.Fatal(r, err)
+	}
+	if r, err := c.ListPromotions(ctx, 1); err != nil || len(r.Data) != 1 || !r.Data[0].InEffect {
 		t.Fatal(r, err)
 	}
 	event := Event{ID: "batch:1", Type: "stock.checked", Data: map[string]int{"count": 12}}

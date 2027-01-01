@@ -135,6 +135,22 @@ func (c *Client) ListRecipes(ctx context.Context, page int) (Page[Recipe], error
 	return list[Recipe](ctx, c, "/v1/recipes", page)
 }
 
+func (c *Client) ListCustomers(ctx context.Context, page int) (Page[Customer], error) {
+	return list[Customer](ctx, c, "/v1/customers", page)
+}
+
+func (c *Client) ListStockLevels(ctx context.Context, page int) (Page[StockLevel], error) {
+	return list[StockLevel](ctx, c, "/v1/stock", page)
+}
+
+func (c *Client) ListOrders(ctx context.Context, page int) (Page[Order], error) {
+	return list[Order](ctx, c, "/v1/orders", page)
+}
+
+func (c *Client) ListPromotions(ctx context.Context, page int) (Page[Promotion], error) {
+	return list[Promotion](ctx, c, "/v1/promotions", page)
+}
+
 // SubmitEvent sends a single event to the shop inbox. Matching workflows may run.
 func (c *Client) SubmitEvent(ctx context.Context, event Event) (Receipt, error) {
 	var receipt Receipt

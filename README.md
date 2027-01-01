@@ -1,6 +1,6 @@
 # RevolutionAPI for Go
 
-Version 1.0.0 • Go 1.21+ • Standard library only
+Version 1.1.0 • Go 1.21+ • Standard library only
 
 [RevolutionAPI Documentation](https://api.revolutionpos.co.uk/docs) · [OpenAPI Contract](https://api.revolutionpos.co.uk/openapi.json)
 
@@ -9,7 +9,7 @@ Version 1.0.0 • Go 1.21+ • Standard library only
 Create a shop key with the **Read Products** permission under **Integrations → RevolutionAPI** in HQ. Supply it through `REVOLUTION_KEY` in the application environment. Keep it out of source control and logs. The example reads a page of real shop data and consumes one request.
 
 ```sh
-go get github.com/GromfrogRyan/RevolutionAPI-Go@v1.0.0
+go get github.com/GromfrogRyan/RevolutionAPI-Go@v1.1.0
 ```
 
 ```go
@@ -58,3 +58,18 @@ Requests use HTTPS, reject redirects and have a ten-second timeout. Use `NewWith
 ## Run Tests
 
 `go test ./...` uses an in-memory HTTP transport with fictional records and keys.
+
+## New Reads in v1.1.0
+
+| Method | Endpoint | Permission |
+| --- | --- | --- |
+| `ListCustomers(ctx, page)` | `GET /v1/customers` | `customers` |
+| `ListStockLevels(ctx, page)` | `GET /v1/stock` | `stock` |
+| `ListOrders(ctx, page)` | `GET /v1/orders` | `orders` |
+| `ListPromotions(ctx, page)` | `GET /v1/promotions` | `promotions` |
+
+Ultimate includes these reads by default. Shop overrides still apply. Create a new scoped key for the permissions you need. Customers includes email and phone. Keep these values private. Orders return item summaries and an optional customer ID.
+
+Stock requires RevolutionInventory. Null available units means no known cap. Check the sold-out flag for the smallest pack and restart paging if the catalogue version changes. Promotions require RevolutionPromotions. Check the effective dates and qualifying items. Percentage values are in basis points and monetary values are in pence.
+
+[API reference and examples](https://api.revolutionpos.co.uk/docs) · [Postman collection](https://api.revolutionpos.co.uk/docs?download=postman)

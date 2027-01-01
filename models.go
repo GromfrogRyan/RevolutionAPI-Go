@@ -2,7 +2,7 @@ package revolution
 
 import "encoding/json"
 
-// Page holds up to 50 records. Version applies only to the product catalogue.
+// Page holds up to 50 records. Version identifies the published catalogue for products and stock.
 type Page[T any] struct {
 	Data    []T    `json:"data"`
 	Page    int    `json:"page"`
@@ -45,6 +45,58 @@ type Transaction struct {
 	Method     string  `json:"method"`
 	TipPence   int64   `json:"tip_pence"`
 	State      string  `json:"state"`
+}
+
+type Customer struct {
+	ID        int64   `json:"id"`
+	Name      string  `json:"name"`
+	Email     *string `json:"email"`
+	Phone     *string `json:"phone"`
+	UpdatedAt *string `json:"updated_at"`
+}
+
+type StockLevel struct {
+	ProductID      int64   `json:"product_id"`
+	SKU            *string `json:"sku"`
+	Name           string  `json:"name"`
+	Tracked        bool    `json:"tracked"`
+	AvailableUnits *int64  `json:"available_units"`
+	MinimumUnits   int64   `json:"minimum_units"`
+	OutOfStock     bool    `json:"out_of_stock"`
+}
+
+type OrderItem struct {
+	ProductID *int64  `json:"product_id"`
+	Name      *string `json:"name"`
+	Quantity  *int64  `json:"quantity"`
+}
+
+type Order struct {
+	ID         int64       `json:"id"`
+	Reference  *string     `json:"reference"`
+	Source     string      `json:"source"`
+	State      string      `json:"state"`
+	CustomerID *int64      `json:"customer_id"`
+	TotalPence int64       `json:"total_pence"`
+	CreatedAt  *string     `json:"created_at"`
+	UpdatedAt  *string     `json:"updated_at"`
+	Items      []OrderItem `json:"items"`
+}
+
+type Promotion struct {
+	ID               int64   `json:"id"`
+	Name             string  `json:"name"`
+	Kind             string  `json:"kind"`
+	Value            int64   `json:"value"`
+	Minimum          int64   `json:"minimum"`
+	ProductID        *int64  `json:"product_id"`
+	ClassificationID *int64  `json:"classification_id"`
+	SellingOption    *string `json:"selling_option"`
+	StartsOn         *string `json:"starts_on"`
+	EndsOn           *string `json:"ends_on"`
+	Active           bool    `json:"active"`
+	InEffect         bool    `json:"in_effect"`
+	UpdatedAt        *string `json:"updated_at"`
 }
 
 type Recipe struct {
