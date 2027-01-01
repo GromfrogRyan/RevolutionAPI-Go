@@ -161,3 +161,119 @@ func TestErrorsAndRedirects(t *testing.T) {
 		}
 	}
 }
+
+func TestFiltersAndRecords(t *testing.T) {
+	ctx := context.Background()
+	c := New("mock-token")
+	var expectedPath, responseBody string
+	c.http.Transport = transport(func(req *http.Request) (*http.Response, error) {
+		if req.Method != "GET" || req.URL.RequestURI() != expectedPath ||
+			req.Header.Get("Authorization") != "Bearer mock-token" {
+			t.Fatalf("Unexpected request to %s", req.URL.Path)
+		}
+		return mock(200, responseBody), nil
+	})
+	const pageBody = `{"page":2,"more":false,"data":[]}`
+	expectedPath, responseBody = "/v1/products?page=2&classification_id=7&min_price_pence=0&q=caf%C3%A9%20%2B%26%3D%2F%25%3F%23%2C%20caf%C3%A9%20%2B%26%3D%2F%25%3F%23%2C%20caf%C3%A9%20%2B%26%3D%2F%25%3F%23&sku=COFFEE-FW", pageBody
+	if page, err := c.ListProductsFiltered(ctx, 2, Filters{"classification_id": "7", "min_price_pence": "0", "q": "café +&=/%?#, café +&=/%?#, café +&=/%?#", "sku": "COFFEE-FW"}); err != nil || page.Page != 2 {
+		t.Fatal(err)
+	}
+	expectedPath, responseBody = "/v1/products/42", `{"data":{"id":42,"name":"Flat White","sku":"COFFEE-FW","revision":2,"classification":"Hot Drinks","price_pence":245,"vat_basis_points":2000,"description":"Espresso with steamed milk","classification_id":7,"channels":["pos","menu"],"selling_options":[{"code":"each","type":"each","units":1,"label":"Each","price_pence":245}],"modifiers":[{"id":"oat","name":"Oat milk","kind":"Substitution","charge_pence":30,"allergens":["gluten"],"choice":{"name":"Milk","min":0,"max":1}}],"photo_ids":[2],"contains_codes":["milk"],"may_contain_codes":null,"extra_nested":[{"visible":false}]},"version":3}`
+	if row, err := c.GetProduct(ctx, 42); err != nil || row.Data.ID != 42 || *row.Data.Modifiers[0].Choice.Max != 1 || *row.Data.SellingOptions[0].Code != "each" || row.Data.MayContainCodes != nil || *row.Version != 3 || !strings.Contains(string(row.RawData), "extra_nested") {
+		t.Fatal(err)
+	}
+
+	expectedPath, responseBody = "/v1/sales?page=2&order_id=45", pageBody
+	if page, err := c.ListSalesFiltered(ctx, 2, Filters{"order_id": "45"}); err != nil || page.Page != 2 {
+		t.Fatal(err)
+	}
+	expectedPath, responseBody = "/v1/sales/88", `{"data":{"id":88,"reference":"TR-0810-00010001","sold_at":"2026-10-08 11:23:05","sku":"COFFEE-FW","name":"Flat White","quantity":2,"gross_pence":490,"net_pence":408,"order_id":45}}`
+	if row, err := c.GetSale(ctx, 88); err != nil || row.Data.ID != 88 || *row.Data.OrderID != 45 {
+		t.Fatal(err)
+	}
+
+	expectedPath, responseBody = "/v1/transactions?page=2&method=cash", pageBody
+	if page, err := c.ListTransactionsFiltered(ctx, 2, Filters{"method": "cash"}); err != nil || page.Page != 2 {
+		t.Fatal(err)
+	}
+	expectedPath, responseBody = "/v1/transactions/37", `{"data":{"id":37,"reference":"TR-0810-00010001","total_pence":490,"created_at":"2026-10-08 11:23:05","method":"cash","tip_pence":0,"state":"paid","amount_pence":490}}`
+	if row, err := c.GetTransaction(ctx, 37); err != nil || row.Data.ID != 37 || *row.Data.AmountPence != 490 {
+		t.Fatal(err)
+	}
+
+	expectedPath, responseBody = "/v1/recipes?page=2&ingredient_id=7", pageBody
+	if page, err := c.ListRecipesFiltered(ctx, 2, Filters{"ingredient_id": "7"}); err != nil || page.Page != 2 {
+		t.Fatal(err)
+	}
+	expectedPath, responseBody = "/v1/recipes/4", `{"data":{"id":4,"name":"Flat White","revision":2,"updated_at":"2026-10-08 07:12:00","ingredients":[{"recipe_id":4,"name":"Coffee","quantity":"18.000","unit":"g","ingredient_id":7},{"recipe_id":4,"name":"Milk","quantity":"125.000","unit":"ml"}]}}`
+	if row, err := c.GetRecipe(ctx, 4); err != nil || row.Data.ID != 4 || *row.Data.Ingredients[0].IngredientID != 7 {
+		t.Fatal(err)
+	}
+
+	expectedPath, responseBody = "/v1/customers?page=2&q=Example%20Company", pageBody
+	if page, err := c.ListCustomersFiltered(ctx, 2, Filters{"q": "Example Company"}); err != nil || page.Page != 2 {
+		t.Fatal(err)
+	}
+	expectedPath, responseBody = "/v1/customers/32", `{"data":{"id":32,"name":"Example Customer","email":"customer@example.com","phone":"+44 1632 960123","updated_at":"2026-10-08 10:21:00","created_at":"2025-01-01 00:00:00"}}`
+	if row, err := c.GetCustomer(ctx, 32); err != nil || row.Data.ID != 32 || *row.Data.CreatedAt != "2025-01-01 00:00:00" {
+		t.Fatal(err)
+	}
+
+	expectedPath, responseBody = "/v1/stock?page=2&out_of_stock=false", pageBody
+	if page, err := c.ListStockLevelsFiltered(ctx, 2, Filters{"out_of_stock": "false"}); err != nil || page.Page != 2 {
+		t.Fatal(err)
+	}
+	expectedPath, responseBody = "/v1/stock/24", `{"data":{"product_id":24,"sku":"COFFEE-FW","name":"Flat White","tracked":true,"available_units":6,"minimum_units":1,"out_of_stock":false,"low_stock":false,"low_stock_threshold":0},"version":7}`
+	if row, err := c.GetStockLevel(ctx, 24); err != nil || row.Data.ProductID != 24 || *row.Version != 7 || *row.Data.LowStock {
+		t.Fatal(err)
+	}
+
+	expectedPath, responseBody = "/v1/orders?page=2&state=ready", pageBody
+	if page, err := c.ListOrdersFiltered(ctx, 2, Filters{"state": "ready"}); err != nil || page.Page != 2 {
+		t.Fatal(err)
+	}
+	expectedPath, responseBody = "/v1/orders/88", `{"data":{"id":88,"reference":"TR-0810-00010001","source":"pos","state":"ready","customer_id":32,"total_pence":490,"created_at":"2026-10-08 11:23:05","updated_at":"2026-10-08 11:25:00","items":[{"product_id":24,"name":"Flat White","quantity":2,"line_pence":490}],"item_count":2}}`
+	if row, err := c.GetOrder(ctx, 88); err != nil || row.Data.ID != 88 || *row.Data.Items[0].LinePence != 490 {
+		t.Fatal(err)
+	}
+
+	expectedPath, responseBody = "/v1/promotions?page=2&in_effect=true", pageBody
+	if page, err := c.ListPromotionsFiltered(ctx, 2, Filters{"in_effect": "true"}); err != nil || page.Page != 2 {
+		t.Fatal(err)
+	}
+	expectedPath, responseBody = "/v1/promotions/18", `{"data":{"id":18,"name":"Autumn Coffee","kind":"percent","value":1250,"minimum":1,"product_id":24,"classification_id":null,"selling_option":null,"starts_on":"2026-10-01","ends_on":"2026-10-31","active":true,"in_effect":true,"updated_at":"2026-10-01 08:00:00","show_on_menu":true}}`
+	if row, err := c.GetPromotion(ctx, 18); err != nil || row.Data.ID != 18 || !*row.Data.ShowOnMenu {
+		t.Fatal(err)
+	}
+
+	expectedPath, responseBody = "/v1/products/42", `{"data":[]}`
+	if _, err := c.GetProduct(ctx, 42); err == nil {
+		t.Fatal("Accepted invalid record")
+	}
+	c.http.Transport = transport(func(*http.Request) (*http.Response, error) { return mock(404, "{}"), nil })
+	var apiErr *APIError
+	if _, err := c.GetProduct(ctx, 42); !errors.As(err, &apiErr) || apiErr.StatusCode != 404 {
+		t.Fatal(err)
+	}
+}
+
+func TestInvalidIDsAndFilters(t *testing.T) {
+	ctx := context.Background()
+	c := New("mock-token")
+	c.http.Transport = transport(func(*http.Request) (*http.Response, error) { t.Fatal("Unexpected network request"); return nil, nil })
+	if _, err := c.GetProduct(ctx, 0); err == nil {
+		t.Fatal("Accepted zero ID")
+	}
+	if _, err := c.GetStockLevel(ctx, -1); err == nil {
+		t.Fatal("Accepted negative ID")
+	}
+	for _, key := range []string{"", "page", "page[]", "page%00", "q&page"} {
+		if _, err := c.ListProductsFiltered(ctx, 1, Filters{key: "2"}); err == nil {
+			t.Fatal("Accepted invalid filter")
+		}
+	}
+	c.http.Transport = transport(func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded })
+	if _, err := c.ListCustomersFiltered(ctx, 1, Filters{"q": "PrivateName"}); !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "PrivateName") {
+		t.Fatal("Customer query leaked or timeout lost")
+	}
+}

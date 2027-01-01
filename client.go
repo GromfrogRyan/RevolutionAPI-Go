@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -76,6 +78,11 @@ func (c *Client) request(ctx context.Context, path string, body []byte, result a
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		// A query can contain customer details. Keep it out of transport errors.
+		var transportError *url.Error
+		if errors.As(err, &transportError) {
+			return fmt.Errorf("RevolutionAPI request failed: %w", transportError.Err)
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -107,48 +114,159 @@ func (c *Client) GetStatus(ctx context.Context) (Status, error) {
 	return status, err
 }
 
-func list[T any](ctx context.Context, c *Client, resource string, page int) (Page[T], error) {
+// Filters maps parameter names to unencoded values. Pass the page separately.
+type Filters map[string]string
+
+var filterName = regexp.MustCompile(`^[a-zA-Z0-9_]+$`)
+
+type envelope struct {
+	Data    json.RawMessage `json:"data"`
+	Page    int             `json:"page"`
+	More    *bool           `json:"more"`
+	Version *int64          `json:"version"`
+}
+
+func list[T any](ctx context.Context, c *Client, resource string, page int, filters Filters) (Page[T], error) {
 	var result Page[T]
 	if page < 1 || page > 100000 {
 		return result, errors.New("page must be between 1 and 100000")
 	}
-	err := c.request(ctx, resource+"?page="+strconv.Itoa(page), nil, &result)
-	if err == nil && (result.Page != page || result.Data == nil) {
-		err = errors.New("invalid RevolutionAPI page")
+	path := resource + "?page=" + strconv.Itoa(page)
+	if len(filters) > 0 {
+		query := url.Values{}
+		for name, value := range filters {
+			if !filterName.MatchString(name) || name == "page" {
+				return result, errors.New("invalid or reserved filter name")
+			}
+			query.Set(name, value)
+		}
+		path += "&" + strings.ReplaceAll(query.Encode(), "+", "%20")
 	}
-	return result, err
+	var raw envelope
+	if err := c.request(ctx, path, nil, &raw); err != nil {
+		return result, err
+	}
+	if raw.Page != page || raw.More == nil || json.Unmarshal(raw.Data, &result.Data) != nil || result.Data == nil {
+		return Page[T]{}, errors.New("invalid RevolutionAPI page")
+	}
+	result.Page = raw.Page
+	result.More = *raw.More
+	result.Version = raw.Version
+	result.RawData = raw.Data
+	return result, nil
+}
+
+func record[T any](ctx context.Context, c *Client, resource string, id int64) (Record[T], error) {
+	var result Record[T]
+	if id < 1 {
+		return result, errors.New("record ID must be positive")
+	}
+	var raw envelope
+	if err := c.request(ctx, resource+"/"+strconv.FormatInt(id, 10), nil, &raw); err != nil {
+		return result, err
+	}
+	if len(raw.Data) == 0 || raw.Data[0] != '{' || json.Unmarshal(raw.Data, &result.Data) != nil {
+		return Record[T]{}, errors.New("invalid RevolutionAPI record")
+	}
+	result.Version = raw.Version
+	result.RawData = raw.Data
+	return result, nil
 }
 
 func (c *Client) ListProducts(ctx context.Context, page int) (Page[Product], error) {
-	return list[Product](ctx, c, "/v1/products", page)
+	return c.ListProductsFiltered(ctx, page, nil)
+}
+
+func (c *Client) ListProductsFiltered(ctx context.Context, page int, filters Filters) (Page[Product], error) {
+	return list[Product](ctx, c, "/v1/products", page, filters)
+}
+
+func (c *Client) GetProduct(ctx context.Context, id int64) (Record[Product], error) {
+	return record[Product](ctx, c, "/v1/products", id)
 }
 
 func (c *Client) ListSales(ctx context.Context, page int) (Page[SaleLine], error) {
-	return list[SaleLine](ctx, c, "/v1/sales", page)
+	return c.ListSalesFiltered(ctx, page, nil)
+}
+
+func (c *Client) ListSalesFiltered(ctx context.Context, page int, filters Filters) (Page[SaleLine], error) {
+	return list[SaleLine](ctx, c, "/v1/sales", page, filters)
+}
+
+func (c *Client) GetSale(ctx context.Context, id int64) (Record[SaleLine], error) {
+	return record[SaleLine](ctx, c, "/v1/sales", id)
 }
 
 func (c *Client) ListTransactions(ctx context.Context, page int) (Page[Transaction], error) {
-	return list[Transaction](ctx, c, "/v1/transactions", page)
+	return c.ListTransactionsFiltered(ctx, page, nil)
+}
+
+func (c *Client) ListTransactionsFiltered(ctx context.Context, page int, filters Filters) (Page[Transaction], error) {
+	return list[Transaction](ctx, c, "/v1/transactions", page, filters)
+}
+
+func (c *Client) GetTransaction(ctx context.Context, id int64) (Record[Transaction], error) {
+	return record[Transaction](ctx, c, "/v1/transactions", id)
 }
 
 func (c *Client) ListRecipes(ctx context.Context, page int) (Page[Recipe], error) {
-	return list[Recipe](ctx, c, "/v1/recipes", page)
+	return c.ListRecipesFiltered(ctx, page, nil)
+}
+
+func (c *Client) ListRecipesFiltered(ctx context.Context, page int, filters Filters) (Page[Recipe], error) {
+	return list[Recipe](ctx, c, "/v1/recipes", page, filters)
+}
+
+func (c *Client) GetRecipe(ctx context.Context, id int64) (Record[Recipe], error) {
+	return record[Recipe](ctx, c, "/v1/recipes", id)
 }
 
 func (c *Client) ListCustomers(ctx context.Context, page int) (Page[Customer], error) {
-	return list[Customer](ctx, c, "/v1/customers", page)
+	return c.ListCustomersFiltered(ctx, page, nil)
+}
+
+func (c *Client) ListCustomersFiltered(ctx context.Context, page int, filters Filters) (Page[Customer], error) {
+	return list[Customer](ctx, c, "/v1/customers", page, filters)
+}
+
+func (c *Client) GetCustomer(ctx context.Context, id int64) (Record[Customer], error) {
+	return record[Customer](ctx, c, "/v1/customers", id)
 }
 
 func (c *Client) ListStockLevels(ctx context.Context, page int) (Page[StockLevel], error) {
-	return list[StockLevel](ctx, c, "/v1/stock", page)
+	return c.ListStockLevelsFiltered(ctx, page, nil)
+}
+
+func (c *Client) ListStockLevelsFiltered(ctx context.Context, page int, filters Filters) (Page[StockLevel], error) {
+	return list[StockLevel](ctx, c, "/v1/stock", page, filters)
+}
+
+func (c *Client) GetStockLevel(ctx context.Context, productID int64) (Record[StockLevel], error) {
+	return record[StockLevel](ctx, c, "/v1/stock", productID)
 }
 
 func (c *Client) ListOrders(ctx context.Context, page int) (Page[Order], error) {
-	return list[Order](ctx, c, "/v1/orders", page)
+	return c.ListOrdersFiltered(ctx, page, nil)
+}
+
+func (c *Client) ListOrdersFiltered(ctx context.Context, page int, filters Filters) (Page[Order], error) {
+	return list[Order](ctx, c, "/v1/orders", page, filters)
+}
+
+func (c *Client) GetOrder(ctx context.Context, id int64) (Record[Order], error) {
+	return record[Order](ctx, c, "/v1/orders", id)
 }
 
 func (c *Client) ListPromotions(ctx context.Context, page int) (Page[Promotion], error) {
-	return list[Promotion](ctx, c, "/v1/promotions", page)
+	return c.ListPromotionsFiltered(ctx, page, nil)
+}
+
+func (c *Client) ListPromotionsFiltered(ctx context.Context, page int, filters Filters) (Page[Promotion], error) {
+	return list[Promotion](ctx, c, "/v1/promotions", page, filters)
+}
+
+func (c *Client) GetPromotion(ctx context.Context, id int64) (Record[Promotion], error) {
+	return record[Promotion](ctx, c, "/v1/promotions", id)
 }
 
 // SubmitEvent sends a single event to the shop inbox. Matching workflows may run.
